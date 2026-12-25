@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NovaLake Core — OLAP Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">NL</div>
+        <div>
+          <div class="brand-name">NovaLake Core</div>
+          <div class="brand-sub">Standalone OLAP Studio</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="overview">Overview</button>
+        <button class="nav-btn" data-view="cluster">Cluster (FE/BE)</button>
+        <button class="nav-btn" data-view="workbench">SQL Workbench</button>
+        <button class="nav-btn" data-view="tables">Tables &amp; Ingestion</button>
+        <button class="nav-btn" data-view="timetravel">Snapshots &amp; MVs</button>
+        <button class="nav-btn" data-view="benchmarks">Benchmarks</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="health-line"><span class="dot" id="healthDot"></span><span id="healthText">Connecting…</span></div>
+        <a href="/docs" target="_blank" class="side-link">OpenAPI Docs (/docs) ↗</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- OVERVIEW VIEW -->
+      <section class="view active" id="view-overview">
+        <div class="page-head">
+          <div>
+            <h1>Cluster Overview</h1>
+            <p class="muted">Self-contained columnar Parquet engine powered by Apache Arrow</p>
+          </div>
+          <button class="btn" id="refreshOverviewBtn">Refresh</button>
+        </div>
+
+        <div class="kpi-row">
+          <div class="card kpi">
+            <span class="label">Total Rows</span>
+            <strong id="ovRows">—</strong>
+            <span class="sub" id="ovTablesSub">— tables</span>
+          </div>
+          <div class="card kpi">
+            <span class="label">E-Commerce Revenue</span>
+            <strong id="ovRevenue">—</strong>
+            <span class="sub" id="ovOrdersSub">— orders</span>
+          </div>
+          <div class="card kpi">
+            <span class="label">Parquet Storage</span>
+            <strong id="ovStorage">—</strong>
+            <span class="sub" id="ovMvsSub">— materialized views</span>
+          </div>
+          <div class="card kpi">
+            <span class="label">Cache Hit Rate</span>
+            <strong id="ovCacheRate">—</strong>
+            <span class="sub" id="ovQueriesSub">— queries run</span>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head">
+              <h3>Revenue by Region</h3>
+              <span class="muted small">GROUP BY region</span>
+            </div>
+            <div id="ovRegionBars" class="bars">Loading…</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Orders by Status</h3>
+              <span class="muted small">GROUP BY status</span>
+            </div>
+            <div id="ovStatusBars" class="bars">Loading…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLUSTER VIEW -->
+      <section class="view" id="view-cluster">
+        <div class="page-head">
+          <div>
+            <h1>Distributed Cluster (1 FE + 3 BE)</h1>
+            <p class="muted">Hash-sharded tablets (6 buckets × repl=2), 2PC writes, Arrow IPC scatter-gather, and live replica failover</p>
+          </div>
+          <div class="left-btns">
+            <button class="btn" id="pollHeartbeatBtn">Poll Heartbeats</button>
+            <button class="btn" id="compactClusterBtn">Compact All BEs</button>
+          </div>
+        </div>
+
+        <div class="kpi-row" id="clusterNodesGrid">
+          <p class="muted small">Loading cluster topology…</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Distributed Query &amp; Fragment Trace</h3>
+            <span class="muted small">Runs scatter-gather + 2-phase aggregation over Arrow IPC</span>
+          </div>
+          <div class="preset-bar">
+            <button class="chip cluster-chip" data-sql="SELECT region, COUNT(*) AS orders, SUM(amount) AS revenue, AVG(amount) AS avg_order FROM orders GROUP BY region ORDER BY revenue DESC">2-Phase Agg (100k)</button>
+            <button class="chip cluster-chip" data-sql="SELECT c.tier, COUNT(*) AS orders, SUM(o.amount) AS revenue FROM orders o JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.tier ORDER BY revenue DESC">Broadcast Join (orders ⋈ customers)</button>
+            <button class="chip cluster-chip" data-sql="SELECT order_id, region, category, amount, status FROM orders WHERE order_id = 42">PK Bucket Pruning (order_id=42)</button>
+            <button class="chip cluster-chip" data-sql="SELECT status, COUNT(*) AS orders, SUM(amount) AS revenue FROM orders GROUP BY status ORDER BY orders DESC">Status Rollup</button>
+          </div>
+          <div class="cluster-query-row">
+            <input type="text" id="clusterSqlInput" value="SELECT region, COUNT(*) AS orders, SUM(amount) AS revenue, AVG(amount) AS avg_order FROM orders GROUP BY region ORDER BY revenue DESC" />
+            <button class="btn btn-primary" id="runClusterSqlBtn">Execute Distributed</button>
+          </div>
+          <div class="error-banner" id="clusterError" style="margin-top:10px;"></div>
+          <div class="badge-row" id="clusterTraceBadges" style="margin-top:10px;"></div>
+          <div class="two-col" style="margin-top:12px;">
+            <div>
+              <h3 class="small muted" style="margin-bottom:6px;">FRAGMENT EXECUTION TRACE (PER BE)</h3>
+              <div class="table-wrap" id="clusterTraceWrap"><p class="muted small">Run a distributed query to inspect per-BE fragment execution.</p></div>
+            </div>
+            <div>
+              <h3 class="small muted" style="margin-bottom:6px;">MERGED RESULT (FRAGMENT 2 ON FE)</h3>
+              <div class="table-wrap" id="clusterResultWrap"><p class="muted small">Waiting for query…</p></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Tablet Replica Placement Matrix</h3>
+            <span class="muted small" id="matrixMeta">—</span>
+          </div>
+          <div id="tabletMatrixWrap"><p class="muted small">Loading tablet placement…</p></div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head"><h3>Recent Failover Events</h3></div>
+            <div id="failoverEventsWrap" class="stack"><p class="muted small">No failover events.</p></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Recent Replica Catch-Ups</h3></div>
+            <div id="catchupEventsWrap" class="stack"><p class="muted small">No catch-up events.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- SQL WORKBENCH VIEW -->
+      <section class="view" id="view-workbench">
+        <div class="page-head">
+          <div>
+            <h1>SQL Workbench</h1>
+            <p class="muted">Write SQL against the custom parser, CBO planner, and vectorized Arrow executor</p>
+          </div>
+          <label class="toggle">
+            <input type="checkbox" id="useCacheChk" checked />
+            <span>TTL Cache</span>
+          </label>
+        </div>
+
+        <div class="preset-bar">
+          <button class="chip" data-sql="SELECT region, COUNT(*) AS orders, SUM(amount) AS revenue FROM orders GROUP BY region ORDER BY revenue DESC">Regional rollup (MV)</button>
+          <button class="chip" data-sql="SELECT c.tier, COUNT(*) AS orders, SUM(o.amount) AS revenue FROM orders o JOIN customers c ON o.customer_id = c.customer_id GROUP BY c.tier ORDER BY revenue DESC">Hash join (orders ⋈ customers)</button>
+          <button class="chip" data-sql="SELECT order_id, region, category, amount, status FROM orders WHERE status = 'completed' AND amount > 500 ORDER BY amount DESC LIMIT 25">Predicate pushdown</button>
+          <button class="chip" data-sql="SELECT category, COUNT(*) AS orders, AVG(amount) AS avg_order, SUM(amount) AS revenue FROM orders GROUP BY category ORDER BY revenue DESC">Category stats</button>
+          <button class="chip" data-sql="SELECT reason, COUNT(*) AS returns, SUM(refund_amount) AS refunded FROM returns GROUP BY reason ORDER BY returns DESC">Returns analysis</button>
+          <button class="chip" data-sql="SHOW TABLES">SHOW TABLES</button>
+        </div>
+
+        <div class="card editor-card">
+          <textarea id="sqlInput" spellcheck="false">SELECT region, COUNT(*) AS orders, SUM(amount) AS revenue FROM orders GROUP BY region ORDER BY revenue DESC</textarea>
+          <div class="editor-actions">
+            <div class="left-btns">
+              <button class="btn btn-primary" id="runSqlBtn">Run SQL</button>
+              <button class="btn" id="explainSqlBtn">Explain Plan</button>
+              <button class="btn" id="exportCsvBtn">Export CSV</button>
+            </div>
+            <div class="timings" id="timingStrip"></div>
+          </div>
+        </div>
+
+        <div class="error-banner" id="sqlError"></div>
+
+        <div class="two-col wb-output">
+          <div class="card">
+            <div class="card-head">
+              <h3>Results</h3>
+              <span class="muted small" id="sqlMeta">—</span>
+            </div>
+            <div class="table-wrap" id="sqlResultsWrap">
+              <p class="muted small">Run a query to inspect results.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Execution Plan</h3>
+              <span class="badge-row" id="planBadges"></span>
+            </div>
+            <pre class="plan-box" id="explainBox">Run a query or click "Explain Plan".</pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Query History</h3>
+            <button class="btn btn-sm" id="clearHistoryBtn">Clear</button>
+          </div>
+          <div class="table-wrap" id="historyWrap"></div>
+        </div>
+      </section>
+
+      <!-- TABLES & INGESTION VIEW -->
+      <section class="view" id="view-tables">
+        <div class="page-head">
+          <div>
+            <h1>Tables &amp; Ingestion</h1>
+            <p class="muted">Inspect schemas, Parquet metadata, preview data, create tables, or bulk-load CSV</p>
+          </div>
+          <button class="btn" id="refreshTablesBtn">Refresh</button>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head"><h3>Registered Tables</h3></div>
+            <div id="tablesList" class="stack">Loading…</div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3 id="schemaTitle">Table Schema</h3>
+              <button class="btn btn-sm" id="compactTableBtn">Compact Segments</button>
+            </div>
+            <div id="schemaPanel"><p class="muted small">Select a table to inspect columns and Parquet stats.</p></div>
+            <div id="segmentsPanel" style="margin-top:12px;"></div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <div class="card-head"><h3>Bulk CSV Upload</h3></div>
+            <form id="csvForm" class="form-stack">
+              <select id="csvTableSelect"></select>
+              <input type="file" id="csvFile" accept=".csv,text/csv" required />
+              <button type="submit" class="btn btn-primary">Upload &amp; Commit Snapshot</button>
+              <p class="muted small" id="csvResult"></p>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Create Table</h3></div>
+            <form id="createTableForm" class="form-stack">
+              <input type="text" id="newTableName" placeholder="table_name (e.g. shipments)" required />
+              <input type="text" id="newTableCols" placeholder="id INT64, carrier STRING, cost DOUBLE" required />
+              <input type="text" id="newTablePk" placeholder="Primary key column (optional)" />
+              <button type="submit" class="btn">Create Table</button>
+              <p class="muted small" id="createTableResult"></p>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3 id="previewTitle">Row Preview</h3>
+            <span class="muted small">LIMIT 25</span>
+          </div>
+          <div class="table-wrap" id="previewWrap"><p class="muted small">Select a table above.</p></div>
+        </div>
+      </section>
+
+      <!-- SNAPSHOTS & MVs VIEW -->
+      <section class="view" id="view-timetravel">
+        <div class="page-head">
+          <div>
+            <h1>Snapshots &amp; Materialized Views</h1>
+            <p class="muted">Time-travel across immutable Parquet snapshots and manage query-rewrite rollups</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Snapshot History (Time Travel)</h3>
+            <select id="snapTableSelect"></select>
+          </div>
+          <div class="table-wrap" id="snapListWrap">Loading…</div>
+          <div id="snapPreviewWrap" class="snap-preview"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>Materialized Views</h3>
+            <button class="btn btn-sm" id="refreshMvsBtn">Reload</button>
+          </div>
+          <div id="mvsWrap" class="stack">Loading…</div>
+          <form id="createMvForm" class="mv-form">
+            <input type="text" id="mvNameInput" placeholder="mv_name" required />
+            <input type="text" id="mvSqlInput" placeholder="SELECT category, COUNT(*) AS orders, SUM(amount) AS revenue FROM orders GROUP BY category" required />
+            <button type="submit" class="btn btn-primary">Create MV</button>
+          </form>
+          <p class="muted small" id="mvResult"></p>
+        </div>
+      </section>
+
+      <!-- BENCHMARKS VIEW -->
+      <section class="view" id="view-benchmarks">
+        <div class="page-head">
+          <div>
+            <h1>Query Benchmarks</h1>
+            <p class="muted">Measures median (p50) latency across 5 uncached vs. 5 cached runs on your live data</p>
+          </div>
+          <button class="btn btn-primary" id="runBenchBtn">Run Benchmark Suite</button>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Latest Benchmark Results</h3>
+            <span class="muted small" id="benchMeta">No run yet</span>
+          </div>
+          <div id="benchWrap"><p class="muted small">Click "Run Benchmark Suite" to measure live latencies.</p></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

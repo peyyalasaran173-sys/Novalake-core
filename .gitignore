@@ -1,0 +1,31 @@
+# Python & test artifacts
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+*.log
+*.tmp
+
+# Runtime data, backups, and columnar/index artifacts
+data/
+data_backup_*/
+*.parquet
+*.roaring
+*.lock
+
+# Databases
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Secrets & local env
+.env
+.env.*
+*.pem
+*.key
+*secret*
+*credentials*
